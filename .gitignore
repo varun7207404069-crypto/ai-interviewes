@@ -1,0 +1,55 @@
+# Node modules
+node_modules/
+
+# Environment / secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Next.js build output
+.next/
+out/
+
+# Production build
+build/
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# OS-specific files
+.DS_Store
+Thumbs.db
+
+# Vercel deployment
+.vercel/
+
+# Optional: if using TypeScript
+*.tsbuildinfo
+
+# Optional: if using testing tools
+coverage/
+jest-test-results.json
+
+# Optional: if using IDEs
+.vscode/
+.idea/
+
+# Optional: if using TurboRepo or monorepo
+turbo/
+
+# Supabase CLI local state
+supabase/.temp/
+supabase/.branches/
+
+# Local backups / archives
+_pre_backend_backup.zip
+_ui_redesign_backup/
+*.tar.gz
+*.exe
+data/
+*.rar
+# Separate build output used for local production-build checks
+.next-build/

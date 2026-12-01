@@ -20,7 +20,7 @@ export default function LoginStage() {
 
         <div className="relative my-auto py-3">
           <h2 className="font-display text-[32px] xl:text-[42px] leading-[1.04] font-800 tracking-[-0.03em] text-white max-w-[480px]">
-            Practise the interview before it counts.
+            Practice the interview before it counts.
           </h2>
           <p className="mt-3 text-[13.5px] xl:text-[15px] leading-relaxed text-white/90 max-w-[420px]">
             AI-led voice interviews, scored against the same rubric every time, with feedback the moment you finish.

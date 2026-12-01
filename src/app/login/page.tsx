@@ -494,38 +494,31 @@ export default function LoginPage() {
 
       <form onSubmit={handleSubmit} className="mt-3 space-y-2.5" autoComplete="off">
         {/* Workspace Role Selector: Candidate vs Recruiter */}
-        <div className="space-y-1">
-          <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-muted/80 border border-border">
-            <button
-              type="button"
-              onClick={() => handleRoleChange('candidate')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-                selectedRole === 'candidate'
-                  ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
-              }`}
-            >
-              <GraduationCap size={16} className={selectedRole === 'candidate' ? 'text-primary' : 'text-muted-foreground'} />
-              <span>Candidate</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => handleRoleChange('recruiter')}
-              className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-                selectedRole === 'recruiter'
-                  ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
-                  : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
-              }`}
-            >
-              <Briefcase size={16} className={selectedRole === 'recruiter' ? 'text-primary' : 'text-muted-foreground'} />
-              <span>Recruiter</span>
-            </button>
-          </div>
-          <p className="text-[11px] text-muted-foreground text-center leading-tight">
-            {selectedRole === 'candidate'
-              ? 'Candidate Workspace • Practice mock interviews & review AI reports'
-              : 'Recruiter Workspace • Manage pipeline, evaluate candidates & view analytics'}
-          </p>
+        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-muted/80 border border-border">
+          <button
+            type="button"
+            onClick={() => handleRoleChange('candidate')}
+            className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
+              selectedRole === 'candidate'
+                ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
+                : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
+            }`}
+          >
+            <GraduationCap size={16} className={selectedRole === 'candidate' ? 'text-primary' : 'text-muted-foreground'} />
+            <span>Candidate</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRoleChange('recruiter')}
+            className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
+              selectedRole === 'recruiter'
+                ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
+                : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
+            }`}
+          >
+            <Briefcase size={16} className={selectedRole === 'recruiter' ? 'text-primary' : 'text-muted-foreground'} />
+            <span>Recruiter</span>
+          </button>
         </div>
 
         <div>

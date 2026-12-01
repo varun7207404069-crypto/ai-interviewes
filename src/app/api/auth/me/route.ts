@@ -44,12 +44,14 @@ export async function GET(request: NextRequest) {
       return NextResponse.json({ user: null }, { status: 401 });
     }
 
+    const sessionRole = payload.role || foundUser.role;
+
     return NextResponse.json({
       user: {
         id: foundUser.id,
         email: foundUser.email,
         fullName: foundUser.full_name,
-        role: foundUser.role,
+        role: sessionRole,
         avatarInitials: foundUser.avatar_initials || 'US',
       },
     });

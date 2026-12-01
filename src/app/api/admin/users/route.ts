@@ -2,6 +2,7 @@ import { NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { sanitizeString } from '@/lib/security/sanitize';
 import { secureJson, unauthorizedResponse, badRequestResponse, forbiddenResponse } from '@/lib/security/apiHelpers';
+import { localDb } from '@/lib/localDb';
 
 /**
  * GET /api/admin/users
@@ -20,7 +21,13 @@ export async function GET(request: NextRequest) {
       .eq('id', user.id)
       .single();
 
-    if (!profile || !['admin', 'super_admin'].includes(profile.role)) {
+    const effectiveRole =
+      profile?.role ||
+      (user as any).role ||
+      (user.user_metadata as any)?.role ||
+      localDb.findUserById(user.id)?.role;
+
+    if (!effectiveRole || !['admin', 'super_admin'].includes(effectiveRole)) {
       return forbiddenResponse('Admin access required');
     }
 
@@ -54,9 +61,26 @@ export async function GET(request: NextRequest) {
     if (safeSearch) query = query.or(`full_name.ilike.%${safeSearch}%,email.ilike.%${safeSearch}%`);
 
     const { data, error } = await query;
-    if (error) return secureJson({ error: 'Failed to fetch users' }, 500);
+    let usersList = (!error && data && data.length > 0) ? data : localDb.getTable('user_profiles');
 
-    return secureJson({ data: data || [] });
+    if (error && usersList === data) {
+      return secureJson({ error: 'Failed to fetch users' }, 500);
+    }
+
+    if (usersList !== data) {
+      if (role) usersList = usersList.filter((u: any) => u.role === role);
+      if (safeSearch) {
+        const q = safeSearch.toLowerCase();
+        usersList = usersList.filter(
+          (u: any) => u.full_name?.toLowerCase().includes(q) || u.email?.toLowerCase().includes(q)
+        );
+      }
+      usersList = [...usersList].sort(
+        (a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime()
+      );
+    }
+
+    return secureJson({ data: usersList || [] });
   } catch {
     return secureJson({ error: 'Internal server error' }, 500);
   }

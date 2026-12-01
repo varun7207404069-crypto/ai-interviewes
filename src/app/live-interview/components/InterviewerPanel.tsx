@@ -99,15 +99,6 @@ export default function InterviewerPanel({ voiceState, company, caption, pip }: 
             <span className="w-1 h-2 bg-emerald-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
           </div>
         )}
-
-        {/* Live caption overlay on PiP */}
-        {caption && (
-          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/95 via-black/75 to-transparent px-3 py-2 pt-6 z-10">
-            <p className="text-[11px] sm:text-xs text-white/95 line-clamp-2 leading-snug drop-shadow font-medium">
-              {caption}
-            </p>
-          </div>
-        )}
       </div>
     );
   }

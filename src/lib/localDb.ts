@@ -547,4 +547,27 @@ export const localDb = {
     db[tableName] = data;
     writeDb(db);
   },
+
+  updateUserRole(userIdOrEmail: string, role: string) {
+    const db = ensureDbFile();
+    const key = userIdOrEmail.toLowerCase();
+    let changed = false;
+
+    db.users.forEach((u, i) => {
+      if (u.id === userIdOrEmail || u.email.toLowerCase() === key) {
+        db.users[i] = { ...u, role: role as any, updated_at: new Date().toISOString() };
+        changed = true;
+      }
+    });
+
+    db.user_profiles.forEach((p, i) => {
+      if (p.id === userIdOrEmail || p.email.toLowerCase() === key) {
+        db.user_profiles[i] = { ...p, role, updated_at: new Date().toISOString() };
+        changed = true;
+      }
+    });
+
+    if (changed) writeDb(db);
+    return changed;
+  },
 };

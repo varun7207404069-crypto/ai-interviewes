@@ -55,13 +55,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   useEffect(() => {
-    supabase.auth.getSession().then(async ({ data: { session } }) => {
-      setSession(session);
-      setUser(session?.user ?? null);
-      if (session?.user) {
-        await fetchUserRole(session.user.id);
+    const applySessionUser = async (s: any) => {
+      setSession(s);
+      setUser(s?.user ?? null);
+      if (s?.user) {
+        const jwtRole = (s.user as any).role || s.user.user_metadata?.role;
+        if (s.user.app_metadata?.provider === 'local' && jwtRole) {
+          setUserRole(jwtRole);
+        } else {
+          await fetchUserRole(s.user.id);
+        }
         setLoading(false);
-      } else {
+        return true;
+      }
+      return false;
+    };
+
+    supabase.auth.getSession().then(async ({ data: { session } }) => {
+      const handled = await applySessionUser(session);
+      if (!handled) {
         fetch('/api/auth/me')
           .then((res) => (res.ok ? res.json() : null))
           .then((meData) => {
@@ -92,7 +104,12 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setSession(session);
       setUser(session?.user ?? null);
       if (session?.user) {
-        await fetchUserRole(session.user.id);
+        const jwtRole = (session.user as any).role || session.user.user_metadata?.role;
+        if (session.user.app_metadata?.provider === 'local' && jwtRole) {
+          setUserRole(jwtRole);
+        } else {
+          await fetchUserRole(session.user.id);
+        }
       } else {
         setUserRole(null);
       }
@@ -142,35 +159,53 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   };
 
   // Email/Password Sign In
-  const signIn = async (email: string, password: string, role?: 'candidate' | 'recruiter') => {
-    try {
-      const res = await fetch('/api/auth/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password, role }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Invalid credentials');
+  const signIn = async (email: string, password: string, role?: 'candidate' | 'recruiter' | 'admin') => {
+    const res = await fetch('/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email, password, role }),
+    }).catch(() => null);
 
+    if (res) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const err: any = new Error(data.error || 'Invalid credentials');
+        err.status = res.status;
+        throw err;
+      }
       setUser(data.user);
       setUserRole(data.user.role);
       return data;
-    } catch (apiErr: any) {
-      try {
-        const { data, error } = await supabase.auth.signInWithPassword({
-          email,
-          password,
-        });
-        if (error) throw error;
-        if (role && data?.user?.id) {
-          await supabase.from('user_profiles').update({ role }).eq('id', data.user.id);
-          setUserRole(role);
-        }
-        return data;
-      } catch {
-        throw apiErr;
-      }
     }
+
+    // Network-level fallback only if /api/auth/login is unreachable
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+    if (error) throw error;
+
+    if (data?.user?.id) {
+      const { data: profile } = await supabase
+        .from('user_profiles')
+        .select('role')
+        .eq('id', data.user.id)
+        .single();
+      const dbRole = (profile?.role || 'candidate').toLowerCase();
+      const allowed: Record<string, string[]> = {
+        candidate: ['candidate'],
+        recruiter: ['recruiter', 'evaluator', 'faculty'],
+        admin: ['admin', 'super_admin', 'institution_admin', 'org_admin', 'placement_officer'],
+      };
+      if (role && allowed[role] && !allowed[role].includes(dbRole)) {
+        await supabase.auth.signOut();
+        const err: any = new Error('Access denied. This account does not match the selected workspace.');
+        err.status = 403;
+        throw err;
+      }
+      setUserRole(dbRole as any);
+    }
+    return data;
   };
 
   // Sign Out — completely clears session, cookies, and local state

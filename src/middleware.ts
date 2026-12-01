@@ -169,12 +169,13 @@ function isRecruiterOrAdminRole(role: string): boolean {
   return RECRUITER_OR_ADMIN_ROLES.has(role);
 }
 
-function adminHomeForRole(role: string): string {
+function adminHomeForRole(role: string, email?: string): string {
+  if (role === 'super_admin' || email?.toLowerCase() === 'superadmin@test.ai') return '/super-admin';
   if (role === 'institution_admin') return '/institution-admin';
   if (role === 'org_admin') return '/org-admin';
   if (isAdminRole(role)) return '/admin-dashboard';
   if (isRecruiterOrAdminRole(role)) return '/recruiter-dashboard';
-  return '/';
+  return '/insights';
 }
 
 // Routes restricted to recruiters and admins only (candidates blocked)
@@ -454,8 +455,10 @@ export async function middleware(request: NextRequest) {
   // Redirect authenticated users away from auth pages
   const isAuthRoute = AUTH_ROUTES.some((route) => pathname === route);
   if (authenticatedUser && isAuthRoute) {
+    const authRole = jwtUser?.role || (user?.user_metadata as any)?.role || 'candidate';
+    const authEmail = jwtUser?.email || user?.email;
     const url = request.nextUrl.clone();
-    url.pathname = '/insights';
+    url.pathname = adminHomeForRole(authRole, authEmail);
     return NextResponse.redirect(url);
   }
 

@@ -24,6 +24,8 @@ import {
   AlertTriangle,
   ArrowRight,
   HelpCircle,
+  Keyboard,
+  Send,
 } from 'lucide-react';
 import { interviewService, candidateService, questionService, responseService, interviewResultsService } from '@/lib/services/interviewService';
 import { createClient } from '@/lib/supabase/client';
@@ -107,6 +109,8 @@ export default function LiveInterviewScreen() {
   const [transcriptVisible, setTranscriptVisible] = useState(true);
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [textAnswer, setTextAnswer] = useState('');
+  const [showTextInput, setShowTextInput] = useState(false);
+  const [liveTranscriptPreview, setLiveTranscriptPreview] = useState('');
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
   const [showEndModal, setShowEndModal] = useState(false);
   const [answeredQuestions, setAnsweredQuestions] = useState<string[]>([]);
@@ -186,10 +190,13 @@ export default function LiveInterviewScreen() {
     [sessionRole, sessionCompany]
   );
 
-  // MediaRecorder refs for real voice capture
+  // MediaRecorder & Web Speech fallback refs for real voice capture
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const streamRef = useRef<MediaStream | null>(null);
+  const speechRecognitionRef = useRef<any>(null);
+  const liveFinalSpeechRef = useRef<string>('');
+  const liveInterimSpeechRef = useRef<string>('');
 
   // Speech synthesis ref
   const speechSynthRef = useRef<SpeechSynthesisUtterance | null>(null);
@@ -328,10 +335,46 @@ export default function LiveInterviewScreen() {
     }).catch(() => {});
   }, []);
 
+  const stopSpeechRecognition = () => {
+    if (speechRecognitionRef.current) {
+      try {
+        speechRecognitionRef.current.onresult = null;
+        speechRecognitionRef.current.onerror = null;
+        speechRecognitionRef.current.onend = null;
+        speechRecognitionRef.current.stop();
+      } catch {}
+      speechRecognitionRef.current = null;
+    }
+  };
+
   const stopMicStream = () => {
+    stopSpeechRecognition();
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
+    }
+  };
+
+  const cleanupAndNavigate = (targetPath: string) => {
+    try {
+      stopCurrentSpeech();
+      stopMicStream();
+      if (timerRef.current) clearInterval(timerRef.current);
+      releaseSeat(activeInterviewIdRef.current);
+      clearInterviewSessionConfig();
+      if (typeof window !== 'undefined') {
+        const s = (window as any).__candidateVideoStream;
+        if (s) {
+          s.getTracks().forEach((t: MediaStreamTrack) => t.stop());
+          (window as any).__candidateVideoStream = null;
+          (window as any).__candidateVideoElement = null;
+        }
+        window.location.assign(targetPath);
+      }
+    } catch {
+      if (typeof window !== 'undefined') {
+        window.location.assign(targetPath);
+      }
     }
   };
 
@@ -851,7 +894,7 @@ export default function LiveInterviewScreen() {
   // allow the effect to pick up the new text (speakKey not yet recorded).
   // No extra logic needed — spokenQuestionKeyRef is set only after speech completes.
 
-  // Real microphone recording start
+  // Real microphone recording start (MediaRecorder + Web Speech API fallback)
   const handleStartRecording = useCallback(async () => {
     if (voiceState !== 'idle') return;
 
@@ -859,6 +902,48 @@ export default function LiveInterviewScreen() {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       streamRef.current = stream;
       audioChunksRef.current = [];
+      liveFinalSpeechRef.current = '';
+      liveInterimSpeechRef.current = '';
+      setLiveTranscriptPreview('');
+
+      // Start built-in browser Web Speech recognition in parallel so voice answers work
+      // seamlessly even when Groq/OpenAI Whisper API keys are not configured.
+      if (typeof window !== 'undefined') {
+        const SpeechRecognitionCtor =
+          (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+        if (SpeechRecognitionCtor) {
+          try {
+            const recognition = new SpeechRecognitionCtor();
+            recognition.continuous = true;
+            recognition.interimResults = true;
+            recognition.lang = 'en-US';
+            recognition.onresult = (event: any) => {
+              let finalText = '';
+              let interimText = '';
+              for (let i = 0; i < event.results.length; i++) {
+                const res = event.results[i];
+                const piece = res?.[0]?.transcript || '';
+                if (res.isFinal) {
+                  finalText += `${piece} `;
+                } else {
+                  interimText += `${piece} `;
+                }
+              }
+              liveFinalSpeechRef.current = finalText.trim();
+              liveInterimSpeechRef.current = interimText.trim();
+              const combined = `${liveFinalSpeechRef.current} ${liveInterimSpeechRef.current}`.trim();
+              setLiveTranscriptPreview(combined);
+            };
+            recognition.onerror = () => {
+              // Silent: MediaRecorder or manual text mode remains available
+            };
+            recognition.start();
+            speechRecognitionRef.current = recognition;
+          } catch {
+            speechRecognitionRef.current = null;
+          }
+        }
+      }
 
       const mimeType = MediaRecorder.isTypeSupported('audio/webm;codecs=opus')
         ? 'audio/webm;codecs=opus' : MediaRecorder.isTypeSupported('audio/webm')
@@ -879,13 +964,39 @@ export default function LiveInterviewScreen() {
     } catch (err: any) {
       console.error('Microphone access error:', err);
       if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-        toast.error('Microphone permission denied. Please allow microphone access and try again.');
+        toast.error('Microphone permission denied. You can type your answer instead.');
       } else {
-        toast.error('Could not access microphone. Please check your device settings.');
+        toast.error('Could not access microphone. You can type your answer instead.');
       }
+      setShowTextInput(true);
       setVoiceState('idle');
     }
   }, [voiceState]);
+
+  const transcribeRecordedAudio = async (audioBlob: Blob, mimeType: string): Promise<string> => {
+    const ext = mimeType.includes('ogg') ? 'ogg' : 'webm';
+    const audioFile = new File([audioBlob], `recording.${ext}`, { type: mimeType });
+
+    // Give browser SpeechRecognition a brief moment to flush final words before reading
+    stopSpeechRecognition();
+    await new Promise((resolve) => setTimeout(resolve, 250));
+
+    const browserTranscript = `${liveFinalSpeechRef.current} ${liveInterimSpeechRef.current}`.trim();
+    if (browserTranscript) {
+      // If browser Web Speech already captured a clear transcript, still allow Groq/OpenAI
+      // if configured, otherwise return browserTranscript immediately without failing.
+      try {
+        const result = await speechToTextGroq(audioFile, 'en');
+        if (result?.text?.trim()) return result.text.trim();
+      } catch {
+        // Ignore cloud STT failure when browser Web Speech succeeded
+      }
+      return browserTranscript;
+    }
+
+    const result = await speechToTextGroq(audioFile, 'en');
+    return result?.text?.trim() || '';
+  };
 
   // Stop recording and transcribe
   const handleStopRecording = useCallback(() => {
@@ -901,31 +1012,32 @@ export default function LiveInterviewScreen() {
 
       const mimeType = recorder.mimeType || 'audio/webm';
       const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
+      const fallbackSpoken = `${liveFinalSpeechRef.current} ${liveInterimSpeechRef.current}`.trim();
 
-      if (audioBlob.size < 1000) {
-        toast.error('No audio detected. Please try again.');
+      if (audioBlob.size < 1000 && !fallbackSpoken) {
+        toast.error('No audio detected. Please speak louder or type your answer.');
         setVoiceState('idle');
         return;
       }
 
-      const ext = mimeType.includes('ogg') ? 'ogg' : 'webm';
-      const audioFile = new File([audioBlob], `recording.${ext}`, { type: mimeType });
-
       try {
-        const result = await speechToTextGroq(audioFile, 'en');
+        const transcribedText = await transcribeRecordedAudio(audioBlob, mimeType);
+        setLiveTranscriptPreview('');
 
-        let transcribedText = result?.text?.trim();
         if (transcribedText) {
           setTextAnswer(transcribedText);
           toast.success('Response received — submitting...');
           await submitAnswerWithText(transcribedText);
         } else {
-          toast.error('Could not detect speech. Please speak into the mic and try again.');
+          toast('No speech detected — you can type your answer below or try speaking again.');
+          setShowTextInput(true);
           setVoiceState('idle');
         }
       } catch (err) {
-        console.error('STT error:', err);
-        toast.error('Voice transcription failed. Please try again.');
+        console.warn('STT unavailable, opening text composer fallback:', err);
+        setLiveTranscriptPreview('');
+        toast('Voice STT unavailable (add GROQ_API_KEY or speak in Chrome/Edge) — type your answer below.');
+        setShowTextInput(true);
         setVoiceState('idle');
       }
     };
@@ -944,24 +1056,23 @@ export default function LiveInterviewScreen() {
 
         const mimeType = recorder.mimeType || 'audio/webm';
         const audioBlob = new Blob(audioChunksRef.current, { type: mimeType });
-        const ext = mimeType.includes('ogg') ? 'ogg' : 'webm';
-        const audioFile = new File([audioBlob], `recording.${ext}`, { type: mimeType });
 
         let transcribedText = '';
-        if (audioBlob.size >= 1000) {
+        if (audioBlob.size >= 1000 || liveFinalSpeechRef.current || liveInterimSpeechRef.current) {
           try {
-            const result = await speechToTextGroq(audioFile, 'en');
-            transcribedText = result?.text?.trim() || '';
+            transcribedText = await transcribeRecordedAudio(audioBlob, mimeType);
           } catch {
-            // proceed with empty text
+            transcribedText = `${liveFinalSpeechRef.current} ${liveInterimSpeechRef.current}`.trim();
           }
         }
+        setLiveTranscriptPreview('');
 
         if (transcribedText) {
           setTextAnswer(transcribedText);
           setTimeout(() => submitAnswerWithText(transcribedText), 100);
         } else {
-          toast.error('Could not transcribe audio. Please use text mode.');
+          toast('Could not transcribe audio — type your answer below.');
+          setShowTextInput(true);
           setVoiceState('idle');
         }
       };
@@ -972,7 +1083,7 @@ export default function LiveInterviewScreen() {
     // Require a real answer — never auto-submit placeholder voice responses
     if (!textAnswer.trim()) {
       toast.error(inputMode === 'voice'
-        ? 'Record your answer first, then submit'
+        ? 'Record your answer first, or type your response'
         : 'Please type an answer before submitting');
       return;
     }
@@ -1308,12 +1419,13 @@ export default function LiveInterviewScreen() {
             >
               Go to Interview Setup
             </Link>
-            <Link
-              href="/"
-              className="block w-full bg-muted hover:bg-muted/80 text-foreground font-700 text-sm py-3.5 rounded-full transition-all"
+            <button
+              type="button"
+              onClick={() => cleanupAndNavigate('/insights')}
+              className="block w-full bg-muted hover:bg-muted/80 text-foreground font-700 text-sm py-3.5 rounded-full transition-all cursor-pointer"
             >
               Return to Dashboard
-            </Link>
+            </button>
           </div>
         </div>
       </div>
@@ -1410,9 +1522,7 @@ export default function LiveInterviewScreen() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                window.location.href = '/';
-              }}
+              onClick={() => cleanupAndNavigate('/insights')}
               className="w-full bg-white/10 hover:bg-white/15 active:scale-95 text-white/90 hover:text-white font-semibold text-sm py-3.5 rounded-xl border border-white/15 transition-all flex items-center justify-center cursor-pointer"
             >
               Return to Dashboard
@@ -1455,7 +1565,6 @@ export default function LiveInterviewScreen() {
             <InterviewerPanel
               voiceState={voiceState}
               company={sessionCompany}
-              caption={displayPhase === 'greeting' ? greetingText : displayPhase === 'question' ? currentQuestion?.text : undefined}
               pip={true}
             />
             {/* Minimize button */}
@@ -1522,10 +1631,67 @@ export default function LiveInterviewScreen() {
             onReplay={handleReplayQuestion}
             isMinimized={isQuestionMinimized}
             onToggleMinimize={() => setIsQuestionMinimized((prev) => !prev)}
+            raised={showTextInput || Boolean(voiceState === 'listening' && liveTranscriptPreview)}
           />
         )}
 
-        {/* ── 5. BOTTOM FLOATING ZOOM CONTROL DOCK ── */}
+        {/* ── 5. LIVE SPEECH PREVIEW OR TYPE-ANSWER BAR + BOTTOM DOCK ── */}
+        {voiceState === 'listening' && liveTranscriptPreview && (
+          <div className="absolute bottom-24 inset-x-0 flex items-center justify-center z-30 px-4 pointer-events-none">
+            <div className="max-w-xl bg-black/80 backdrop-blur-xl border border-emerald-400/30 rounded-2xl px-4 py-2 text-xs sm:text-sm text-emerald-100 shadow-xl">
+              <span className="text-[10px] uppercase tracking-wider font-bold text-emerald-400 mr-2">Live Voice:</span>
+              {liveTranscriptPreview}
+            </div>
+          </div>
+        )}
+
+        {showTextInput && (
+          <div className="absolute bottom-24 inset-x-0 flex items-center justify-center z-30 px-4 pointer-events-auto">
+            <div className="w-full max-w-2xl bg-[#0B132B]/95 backdrop-blur-xl border border-white/20 rounded-2xl p-3 flex items-center gap-2 shadow-2xl">
+              <textarea
+                value={textAnswer}
+                onChange={(e) => setTextAnswer(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (textAnswer.trim() && voiceState !== 'processing' && !isGeneratingQuestion) {
+                      const val = textAnswer.trim();
+                      setTextAnswer('');
+                      setShowTextInput(false);
+                      void submitAnswerWithText(val);
+                    }
+                  }
+                }}
+                rows={2}
+                placeholder="Type your answer here and click Send (or press Enter)..."
+                className="flex-1 bg-white/5 border border-white/15 rounded-xl px-3.5 py-2 text-sm text-white placeholder:text-white/40 focus:outline-none focus:border-sky-400 resize-none"
+              />
+              <button
+                type="button"
+                disabled={!textAnswer.trim() || voiceState === 'processing' || isGeneratingQuestion}
+                onClick={() => {
+                  const val = textAnswer.trim();
+                  if (!val) return;
+                  setTextAnswer('');
+                  setShowTextInput(false);
+                  void submitAnswerWithText(val);
+                }}
+                className="h-10 px-4 rounded-xl bg-sky-500 hover:bg-sky-400 text-white text-xs font-bold flex items-center gap-1.5 transition-colors disabled:opacity-40 shrink-0"
+              >
+                <Send size={14} /> Send
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowTextInput(false)}
+                className="h-10 w-10 rounded-xl bg-white/10 hover:bg-white/20 text-white flex items-center justify-center shrink-0"
+                title="Close text input"
+              >
+                <X size={15} />
+              </button>
+            </div>
+          </div>
+        )}
+
         <div className="absolute bottom-5 inset-x-0 flex items-center justify-center z-30 px-4 pointer-events-auto">
           <div className="bg-[#0B132B]/90 backdrop-blur-xl border border-white/15 rounded-full px-4 sm:px-6 py-2.5 flex items-center gap-2 sm:gap-3 shadow-[0_12px_45px_rgba(0,0,0,0.75)]">
             
@@ -1546,6 +1712,21 @@ export default function LiveInterviewScreen() {
                 <Mic size={16} /> Answer with Mic
               </button>
             )}
+
+            {/* Type Answer Toggle Button */}
+            <button
+              onClick={() => setShowTextInput((prev) => !prev)}
+              disabled={voiceState === 'listening' || voiceState === 'processing' || isGeneratingQuestion}
+              className={`h-10 px-3.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-colors disabled:opacity-40 ${
+                showTextInput
+                  ? 'bg-sky-600/30 text-sky-300 border border-sky-400/30'
+                  : 'bg-white/10 hover:bg-white/20 text-white'
+              }`}
+              title="Type Answer"
+            >
+              <Keyboard size={15} />
+              <span className="hidden sm:inline">Type</span>
+            </button>
 
             {/* Repeat Question Button */}
             <button
@@ -1709,19 +1890,21 @@ export default function LiveInterviewScreen() {
 
             {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3">
-              <Link
-                href="/interview-results"
-                className="flex-1 py-3.5 px-5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white rounded-xl text-sm font-bold shadow-lg transition-all text-center flex items-center justify-center gap-2"
+              <button
+                type="button"
+                onClick={() => cleanupAndNavigate('/interview-results')}
+                className="flex-1 py-3.5 px-5 bg-gradient-to-r from-red-600 to-rose-600 hover:from-red-500 hover:to-rose-500 text-white rounded-xl text-sm font-bold shadow-lg transition-all text-center flex items-center justify-center gap-2 cursor-pointer"
               >
                 <span>View Proctoring Report</span>
                 <ArrowRight size={15} />
-              </Link>
-              <Link
-                href="/"
-                className="py-3.5 px-5 bg-white/10 hover:bg-white/15 text-white/80 hover:text-white rounded-xl text-sm font-semibold transition-colors text-center"
+              </button>
+              <button
+                type="button"
+                onClick={() => cleanupAndNavigate('/insights')}
+                className="py-3.5 px-5 bg-white/10 hover:bg-white/15 text-white/80 hover:text-white rounded-xl text-sm font-semibold transition-colors text-center cursor-pointer"
               >
                 Return to Dashboard
-              </Link>
+              </button>
             </div>
           </div>
         </div>

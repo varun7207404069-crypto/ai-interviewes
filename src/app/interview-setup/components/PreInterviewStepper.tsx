@@ -148,7 +148,6 @@ export default function PreInterviewStepper() {
     setStatus(STEPS[currentStep].id, 'active');
   };
 
-  const allPassed = STEPS.every(s => stepStatuses[s.id] === 'passed');
   const stepId = STEPS[currentStep]?.id;
   const stepStatus = stepStatuses[stepId];
 
@@ -265,16 +264,9 @@ export default function PreInterviewStepper() {
               Back
             </button>
 
-            {allPassed ? (
-              <button onClick={handleEnterInterview} className="btn btn-lg btn-primary">
-                Enter the interview room
-                <ChevronRight size={17} />
-              </button>
-            ) : (
-              <p className="text-[13px] text-stage-muted tabular-nums">
-                Check {currentStep + 1} of {STEPS.length}
-              </p>
-            )}
+            <p className="text-[13px] text-stage-muted tabular-nums">
+              Check {currentStep + 1} of {STEPS.length}
+            </p>
           </div>
         </section>
       </div>

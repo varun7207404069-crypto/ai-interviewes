@@ -56,34 +56,35 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ error: 'Invalid email or password' }, { status: 401 });
     }
 
-    // Role selection: if user chose candidate or recruiter during sign in, honor and persist their selection
-    const requestedRole = body.role === 'recruiter' || body.role === 'candidate' ? body.role : null;
-    const effectiveRole = requestedRole || foundUser.role || 'candidate';
+    // Strict workspace-to-DB-role verification: NEVER mutate or elevate a user's stored DB role on login.
+    const WORKSPACE_ROLES: Record<string, Set<string>> = {
+      candidate: new Set(['candidate']),
+      recruiter: new Set(['recruiter', 'evaluator', 'faculty']),
+      admin: new Set(['admin', 'super_admin', 'institution_admin', 'org_admin', 'placement_officer']),
+    };
 
-    if (requestedRole && requestedRole !== foundUser.role) {
-      try {
-        await sql`
-          UPDATE public.users SET role = ${requestedRole} WHERE id = ${foundUser.id}
-        `;
-        await sql`
-          UPDATE public.user_profiles SET role = ${requestedRole} WHERE id = ${foundUser.id}
-        `;
-      } catch {
-        // Fallback to updating in localDb
-        try {
-          const db = (localDb as any).ensureDbFile ? (localDb as any).ensureDbFile() : null;
-          if (db) {
-            const uIdx = db.users.findIndex((u: any) => u.id === foundUser?.id || u.email.toLowerCase() === normalizedEmail);
-            if (uIdx >= 0) db.users[uIdx].role = requestedRole;
-            const pIdx = db.user_profiles.findIndex((p: any) => p.id === foundUser?.id || p.email.toLowerCase() === normalizedEmail);
-            if (pIdx >= 0) db.user_profiles[pIdx].role = requestedRole;
-            (localDb as any).writeDb?.(db);
-          }
-        } catch {}
-      }
+    const requestedWorkspace =
+      typeof body.role === 'string' && Object.prototype.hasOwnProperty.call(WORKSPACE_ROLES, body.role)
+        ? body.role
+        : null;
+    const effectiveRole = (foundUser.role || 'candidate').toLowerCase();
+
+    if (requestedWorkspace && !WORKSPACE_ROLES[requestedWorkspace].has(effectiveRole)) {
+      const workspaceLabel =
+        requestedWorkspace === 'admin'
+          ? 'Admin'
+          : requestedWorkspace === 'recruiter'
+          ? 'Recruiter'
+          : 'Candidate';
+      return NextResponse.json(
+        {
+          error: `Access denied. This account does not have ${workspaceLabel} credentials.`,
+        },
+        { status: 403 }
+      );
     }
 
-    // Issue JWT Token with the effective role
+    // Issue JWT Token strictly with the user's database role
     const token = signToken({
       id: foundUser.id,
       email: foundUser.email,
@@ -91,7 +92,18 @@ export async function POST(request: NextRequest) {
       full_name: foundUser.full_name,
     });
 
-    const redirectTo = effectiveRole === 'recruiter' ? '/recruiter-dashboard' : '/insights';
+    const redirectTo =
+      effectiveRole === 'super_admin' || normalizedEmail === 'superadmin@test.ai'
+        ? '/super-admin'
+        : effectiveRole === 'admin'
+        ? '/admin-dashboard'
+        : effectiveRole === 'institution_admin'
+        ? '/institution-admin'
+        : effectiveRole === 'org_admin'
+        ? '/org-admin'
+        : effectiveRole === 'recruiter'
+        ? '/recruiter-dashboard'
+        : '/insights';
 
     const response = NextResponse.json({
       success: true,

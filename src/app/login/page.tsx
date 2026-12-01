@@ -4,7 +4,7 @@ import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
-import { Eye, EyeOff, Loader2, Mail, Lock, ChevronDown, ChevronUp, FlaskConical, ShieldAlert, Clock, ArrowLeft, GraduationCap, Briefcase } from 'lucide-react';
+import { Eye, EyeOff, Loader2, Mail, Lock, ChevronDown, ChevronUp, FlaskConical, ShieldAlert, Clock, ArrowLeft, GraduationCap, Briefcase, Shield } from 'lucide-react';
 import { toast } from 'sonner';
 import LoginStage from './LoginStage';
 import { Wordmark } from '@/components/shell/BrandMark';
@@ -14,14 +14,14 @@ import { requiresMFA } from '@/lib/security/mfa';
 const SHOW_TEST_CREDENTIALS = true;
 
 const TEST_CREDENTIALS = [
-  { role: 'Candidate',          email: 'candidate@test.ai' },
-  { role: 'Recruiter',          email: 'recruiter@test.ai' },
-  { role: 'Placement officer',  email: 'placement@test.ai' },
-  { role: 'Evaluator',          email: 'evaluator@test.ai' },
-  { role: 'Faculty',            email: 'faculty@test.ai' },
+  { role: 'Candidate', email: 'candidate@test.ai' },
+  { role: 'Recruiter', email: 'recruiter@test.ai' },
+  { role: 'Placement officer', email: 'placement@test.ai' },
+  { role: 'Evaluator', email: 'evaluator@test.ai' },
+  { role: 'Faculty', email: 'faculty@test.ai' },
   { role: 'Organization admin', email: 'orgadmin@test.ai' },
-  { role: 'Institution admin',  email: 'instadmin@test.ai' },
-  { role: 'Super admin',        email: 'superadmin@test.ai' },
+  { role: 'Institution admin', email: 'instadmin@test.ai' },
+  { role: 'Super admin', email: 'superadmin@test.ai' },
 ];
 
 const TEST_PASSWORD = 'TestPass@123';
@@ -48,11 +48,11 @@ function getLockoutState(): { attempts: number; lockedUntil: number | null } {
 }
 
 function saveLockoutState(state: { attempts: number; lockedUntil: number | null }) {
-  try { sessionStorage.setItem('__login_guard__', JSON.stringify(state)); } catch {}
+  try { sessionStorage.setItem('__login_guard__', JSON.stringify(state)); } catch { }
 }
 
 function clearLockoutState() {
-  try { sessionStorage.removeItem('__login_guard__'); } catch {}
+  try { sessionStorage.removeItem('__login_guard__'); } catch { }
 }
 
 function formatSeconds(secs: number): string {
@@ -69,7 +69,7 @@ export default function LoginPage() {
   const { signIn, signOut, sendPasswordResetEmail } = useAuth();
 
   const [mode, setMode] = useState<PageMode>('login');
-  const [selectedRole, setSelectedRole] = useState<'candidate' | 'recruiter'>('candidate');
+  const [selectedRole, setSelectedRole] = useState<'candidate' | 'recruiter' | 'admin'>('candidate');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -88,7 +88,7 @@ export default function LoginPage() {
   // Sync role from query parameter if provided (e.g. /login?role=recruiter)
   useEffect(() => {
     const r = searchParams.get('role');
-    if (r === 'recruiter' || r === 'candidate') {
+    if (r === 'recruiter' || r === 'candidate' || r === 'admin') {
       setSelectedRole(r);
       setEmail('');
       setPassword('');
@@ -96,7 +96,7 @@ export default function LoginPage() {
     }
   }, [searchParams]);
 
-  const handleRoleChange = (role: 'candidate' | 'recruiter') => {
+  const handleRoleChange = (role: 'candidate' | 'recruiter' | 'admin') => {
     setSelectedRole(role);
     setEmail('');
     setPassword('');
@@ -194,16 +194,36 @@ export default function LoginPage() {
 
     setLoading(true);
     try {
-      const loginResult = await signIn(email.trim().toLowerCase(), password, selectedRole);
+      const normalizedEmail = email.trim().toLowerCase();
+      const loginResult = await signIn(normalizedEmail, password, selectedRole);
 
-      // Determine destination based on selected workspace role
-      const targetDestination = selectedRole === 'recruiter' ? '/recruiter-dashboard' : '/insights';
+      const resolvedRole = loginResult?.user?.role || selectedRole;
+      const defaultDest =
+        resolvedRole === 'super_admin' || normalizedEmail === 'superadmin@test.ai'
+          ? '/super-admin'
+          : resolvedRole === 'admin'
+            ? '/admin-dashboard'
+            : resolvedRole === 'institution_admin'
+              ? '/institution-admin'
+              : resolvedRole === 'org_admin'
+                ? '/org-admin'
+                : resolvedRole === 'recruiter'
+                  ? '/recruiter-dashboard'
+                  : '/insights';
+      const targetDestination = loginResult?.redirectTo || defaultDest;
+
+      const workspaceLabel =
+        resolvedRole === 'super_admin' || resolvedRole === 'admin'
+          ? 'Admin'
+          : resolvedRole === 'recruiter'
+            ? 'Recruiter'
+            : 'Candidate';
 
       if (loginResult?.user) {
         clearLockoutState();
         const next = searchParams.get('next');
         const destination = (next && next !== '/insights') ? next : targetDestination;
-        toast.success(`Welcome back! Signed in to ${selectedRole === 'recruiter' ? 'Recruiter' : 'Candidate'} Workspace.`);
+        toast.success(`Welcome back! Signed in to ${workspaceLabel} Workspace.`);
         router.push(destination);
         router.refresh();
         return;
@@ -219,15 +239,27 @@ export default function LoginPage() {
         return;
       }
 
-      // Check user role for MFA requirement
+      // Check user role against DB profile without mutating stored role
       if (user) {
-        // Sync selected role to profile
-        await supabase
+        const { data: dbProfile } = await supabase
           .from('user_profiles')
-          .update({ role: selectedRole })
-          .eq('id', user.id);
+          .select('role')
+          .eq('id', user.id)
+          .single();
 
-        const role = selectedRole;
+        const role = (dbProfile?.role || 'candidate').toLowerCase();
+        const workspaceAllowed: Record<string, string[]> = {
+          candidate: ['candidate'],
+          recruiter: ['recruiter', 'evaluator', 'faculty'],
+          admin: ['admin', 'super_admin', 'institution_admin', 'org_admin', 'placement_officer'],
+        };
+
+        if (!workspaceAllowed[selectedRole]?.includes(role)) {
+          await signOut();
+          setError('Access denied. This account does not match the selected workspace.');
+          setLoading(false);
+          return;
+        }
 
         // Write audit log for successful login
         try {
@@ -242,7 +274,7 @@ export default function LoginPage() {
               details: { method: 'password' },
             }),
           });
-        } catch {}
+        } catch { }
 
         // Require MFA for privileged roles
         if (requiresMFA(role)) {
@@ -269,6 +301,13 @@ export default function LoginPage() {
       router.push(destination);
       router.refresh();
     } catch (err: any) {
+      // If role mismatch (403 Access Denied), display immediately without replacing with generic credentials error
+      if (err?.status === 403 || /access denied/i.test(err?.message || '')) {
+        setError(err?.message || 'Access denied. Your credentials do not match this workspace.');
+        setLoading(false);
+        return;
+      }
+
       const newAttempts = failedAttempts + 1;
       setFailedAttempts(newAttempts);
 
@@ -284,7 +323,7 @@ export default function LoginPage() {
             details: { attempts: newAttempts },
           }),
         });
-      } catch {}
+      } catch { }
 
       // Apply lockout after MAX_ATTEMPTS failures
       if (newAttempts >= MAX_ATTEMPTS) {
@@ -305,7 +344,7 @@ export default function LoginPage() {
               details: `${newAttempts} failed login attempts`,
             }),
           });
-        } catch {}
+        } catch { }
       } else {
         saveLockoutState({ attempts: newAttempts, lockedUntil: null });
         const remaining = MAX_ATTEMPTS - newAttempts;
@@ -325,9 +364,12 @@ export default function LoginPage() {
     setPassword(TEST_PASSWORD);
     setError('');
     if (roleName) {
-      const isRecruiter = ['Recruiter', 'Placement officer', 'Evaluator', 'Faculty', 'Organization admin', 'Institution admin'].includes(roleName);
-      setSelectedRole(isRecruiter ? 'recruiter' : 'candidate');
-    } else if (testEmail.includes('recruiter') || testEmail.includes('org') || testEmail.includes('inst') || testEmail.includes('placement')) {
+      const isAdmin = ['Super admin', 'Placement officer', 'Organization admin', 'Institution admin'].includes(roleName);
+      const isRecruiter = ['Recruiter', 'Evaluator', 'Faculty'].includes(roleName);
+      setSelectedRole(isAdmin ? 'admin' : isRecruiter ? 'recruiter' : 'candidate');
+    } else if (testEmail.includes('admin') || testEmail.includes('placement')) {
+      setSelectedRole('admin');
+    } else if (testEmail.includes('recruiter') || testEmail.includes('evaluator') || testEmail.includes('faculty')) {
       setSelectedRole('recruiter');
     } else {
       setSelectedRole('candidate');
@@ -361,9 +403,8 @@ export default function LoginPage() {
                 type="button"
                 onClick={() => fillCredentials(cred.email, cred.role)}
                 disabled={isLocked}
-                className={`text-left rounded-lg px-2.5 py-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${
-                  selected ? 'bg-foreground text-background' : 'hover:bg-muted text-foreground'
-                }`}
+                className={`text-left rounded-lg px-2.5 py-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed ${selected ? 'bg-foreground text-background' : 'hover:bg-muted text-foreground'
+                  }`}
               >
                 <span className="block text-[12px] font-700 leading-tight truncate">{cred.role}</span>
                 <span className={`block text-[10.5px] truncate ${selected ? 'text-background/80' : 'text-muted-foreground'}`}>{cred.email}</span>
@@ -493,31 +534,40 @@ export default function LoginPage() {
       )}
 
       <form onSubmit={handleSubmit} className="mt-3 space-y-2.5" autoComplete="off">
-        {/* Workspace Role Selector: Candidate vs Recruiter */}
-        <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-muted/80 border border-border">
+        {/* Workspace Role Selector: Candidate vs Recruiter vs Admin */}
+        <div className="grid grid-cols-3 gap-1.5 p-1 rounded-xl bg-muted/80 border border-border">
           <button
             type="button"
             onClick={() => handleRoleChange('candidate')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-              selectedRole === 'candidate'
+            className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${selectedRole === 'candidate'
                 ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
                 : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
-            }`}
+              }`}
           >
-            <GraduationCap size={16} className={selectedRole === 'candidate' ? 'text-primary' : 'text-muted-foreground'} />
+            <GraduationCap size={15} className={selectedRole === 'candidate' ? 'text-primary' : 'text-muted-foreground'} />
             <span>Candidate</span>
           </button>
           <button
             type="button"
             onClick={() => handleRoleChange('recruiter')}
-            className={`flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${
-              selectedRole === 'recruiter'
+            className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${selectedRole === 'recruiter'
                 ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
                 : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
-            }`}
+              }`}
           >
-            <Briefcase size={16} className={selectedRole === 'recruiter' ? 'text-primary' : 'text-muted-foreground'} />
+            <Briefcase size={15} className={selectedRole === 'recruiter' ? 'text-primary' : 'text-muted-foreground'} />
             <span>Recruiter</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => handleRoleChange('admin')}
+            className={`flex items-center justify-center gap-1.5 py-1.5 px-2.5 rounded-lg text-[13px] font-semibold transition-all cursor-pointer ${selectedRole === 'admin'
+                ? 'bg-card text-foreground shadow-xs border border-border font-bold ring-1 ring-primary/20'
+                : 'text-muted-foreground hover:text-foreground hover:bg-card/40'
+              }`}
+          >
+            <Shield size={15} className={selectedRole === 'admin' ? 'text-primary' : 'text-muted-foreground'} />
+            <span>Admin</span>
           </button>
         </div>
 
@@ -533,7 +583,13 @@ export default function LoginPage() {
               onChange={(e) => setEmail(e.target.value)}
               required
               disabled={isLocked || loading}
-              placeholder={selectedRole === 'candidate' ? 'Enter candidate email' : 'Enter recruiter email'}
+              placeholder={
+                selectedRole === 'admin'
+                  ? 'Enter admin email'
+                  : selectedRole === 'recruiter'
+                    ? 'Enter recruiter email'
+                    : 'Enter candidate email'
+              }
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="none"
@@ -586,7 +642,7 @@ export default function LoginPage() {
           {loading && <Loader2 size={15} className="animate-spin" />}
           {isLocked ? (
             <span className="flex items-center gap-1.5"><Clock size={13} /> Paused for {formatSeconds(countdown)}</span>
-          ) : loading ? 'Signing in…' : `Sign in as ${selectedRole === 'recruiter' ? 'Recruiter' : 'Candidate'}`}
+          ) : loading ? 'Signing in…' : `Sign in as ${selectedRole === 'admin' ? 'Admin' : selectedRole === 'recruiter' ? 'Recruiter' : 'Candidate'}`}
         </button>
       </form>
 

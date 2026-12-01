@@ -61,18 +61,6 @@ const CATEGORIES = [
 
 const INITIAL_MOCK_TICKETS: Ticket[] = [
   {
-    id: 'tck-1042',
-    ticket_number: 'TCK-1042',
-    subject: 'Microphone latency and audio echo during live interview',
-    description:
-      'During the technical interview session, there was a 2-second audio latency when the interviewer AI spoke, and microphone input seemed delayed. System was running Windows 11 with Microsoft Edge.',
-    category: 'technical',
-    priority: 'high',
-    status: 'in_progress',
-    created_at: new Date(Date.now() - 2 * 3600 * 1000).toISOString(),
-    updated_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-  },
-  {
     id: 'tck-1039',
     ticket_number: 'TCK-1039',
     subject: 'Subscription credit balance replenishment inquiry',
@@ -100,25 +88,6 @@ const INITIAL_MOCK_TICKETS: Ticket[] = [
 ];
 
 const INITIAL_MOCK_COMMENTS: Record<string, Comment[]> = {
-  'tck-1042': [
-    {
-      id: 'c-1',
-      ticket_id: 'tck-1042',
-      author_name: 'You',
-      content: 'I noticed that speech silence threshold seemed long. Is there an audio buffer adjustment?',
-      is_staff_reply: false,
-      created_at: new Date(Date.now() - 110 * 60 * 1000).toISOString(),
-    },
-    {
-      id: 'c-2',
-      ticket_id: 'tck-1042',
-      author_name: 'Engineering Support Team',
-      content:
-        'Hello! We inspected your session telemetry. We have optimized the audio constraints and speech silence threshold to 1.4s. Please refresh your interview session to test the improvement.',
-      is_staff_reply: true,
-      created_at: new Date(Date.now() - 30 * 60 * 1000).toISOString(),
-    },
-  ],
   'tck-1039': [
     {
       id: 'c-3',
@@ -180,7 +149,7 @@ export default function SupportContent() {
   const supabase = createClient();
 
   const [tickets, setTickets] = useState<Ticket[]>(INITIAL_MOCK_TICKETS);
-  const [selectedTicketId, setSelectedTicketId] = useState<string>('tck-1042');
+  const [selectedTicketId, setSelectedTicketId] = useState<string>('tck-1039');
   const [commentsMap, setCommentsMap] = useState<Record<string, Comment[]>>(INITIAL_MOCK_COMMENTS);
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');

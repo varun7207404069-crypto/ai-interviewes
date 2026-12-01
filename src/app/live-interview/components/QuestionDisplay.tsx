@@ -34,6 +34,7 @@ interface QuestionDisplayProps {
   onReplay?: () => void;
   isMinimized?: boolean;
   onToggleMinimize?: () => void;
+  raised?: boolean;
 }
 
 const categoryStyles: Record<string, string> = {
@@ -62,14 +63,18 @@ export default function QuestionDisplay({
   onReplay,
   isMinimized = false,
   onToggleMinimize,
+  raised = false,
 }: QuestionDisplayProps) {
+  const bottomPos = raised ? 'bottom-44 sm:bottom-48' : 'bottom-20 sm:bottom-24';
+
   // If minimized, display a sleek compact bar
   if (isMinimized) {
     return (
-      <div className="absolute bottom-20 sm:bottom-24 inset-x-4 max-w-lg mx-auto z-30 pointer-events-auto">
+      <div className={`absolute ${bottomPos} inset-x-4 max-w-md mx-auto z-30 pointer-events-auto transition-all duration-200`}>
         <button
           onClick={onToggleMinimize}
-          className="w-full bg-[#0A1026]/90 hover:bg-[#0A1026]/98 backdrop-blur-xl border border-sky-400/30 hover:border-sky-400/60 rounded-full px-4 py-2.5 shadow-2xl flex items-center justify-between text-left transition-all group"
+          style={{ backgroundColor: 'rgba(10, 16, 38, 0.92)' }}
+          className="w-full hover:opacity-95 backdrop-blur-xl border border-sky-400/30 hover:border-sky-400/60 rounded-full px-4 py-2 shadow-2xl flex items-center justify-between text-left transition-all group"
         >
           <div className="flex items-center gap-2.5 min-w-0 pr-2">
             <span className="w-6 h-6 rounded-full bg-sky-500/20 text-sky-300 flex items-center justify-center shrink-0">
@@ -102,7 +107,7 @@ export default function QuestionDisplay({
 
   return (
     <div
-      className={`absolute bottom-20 sm:bottom-24 inset-x-3 sm:inset-x-6 max-w-3xl lg:max-w-4xl mx-auto z-30 pointer-events-auto transition-all duration-300 animate-in fade-in slide-in-from-bottom-2 ${
+      className={`absolute ${bottomPos} inset-x-3 sm:inset-x-6 max-w-lg sm:max-w-xl mx-auto z-30 pointer-events-auto rounded-2xl transition-all duration-300 animate-in fade-in slide-in-from-bottom-2 ${
         isSpeaking
           ? 'ring-2 ring-emerald-500/40'
           : isListening
@@ -110,9 +115,12 @@ export default function QuestionDisplay({
           : ''
       }`}
     >
-      <div className="bg-[#0A1026]/92 backdrop-blur-2xl border border-white/20 rounded-2xl sm:rounded-3xl p-4 sm:p-5 shadow-[0_20px_50px_rgba(0,0,0,0.85)] text-white flex flex-col gap-3">
+      <div
+        style={{ backgroundColor: 'rgba(10, 16, 38, 0.92)' }}
+        className="backdrop-blur-2xl border border-white/20 rounded-2xl p-3.5 sm:p-4 shadow-[0_16px_40px_rgba(0,0,0,0.8)] text-white flex flex-col gap-2.5"
+      >
         {/* ── Top Header: Badges & Controls ── */}
-        <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/10 pb-2.5">
+        <div className="flex items-center justify-between gap-2 flex-wrap border-b border-white/10 pb-2">
           <div className="flex items-center gap-2 flex-wrap">
             {/* Question Counter Pill */}
             <span className="inline-flex items-center gap-1.5 h-7 px-3 rounded-full bg-sky-500/20 text-sky-300 border border-sky-500/30 text-xs font-bold tabular-nums">
@@ -211,32 +219,27 @@ export default function QuestionDisplay({
             </div>
           </div>
         ) : phase === 'greeting' ? (
-          <div className="py-1 space-y-1">
-            <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+          <div className="py-0.5 space-y-1">
+            <span className="text-[10.5px] font-bold uppercase tracking-wider text-emerald-400">
               Welcome Introduction
             </span>
-            <p className="text-base sm:text-lg md:text-xl font-semibold text-white leading-relaxed select-text">
+            <p className="text-sm sm:text-[15px] font-semibold text-white leading-snug select-text">
               {greetingText || 'Welcome to your AI Smart Interview. I will be your interviewer today.'}
             </p>
           </div>
         ) : !question ? (
-          <div className="py-2 flex items-center gap-3">
-            <Loader2 size={18} className="animate-spin text-sky-400" />
-            <p className="text-sm sm:text-base text-white/70">Waiting for next question…</p>
+          <div className="py-1.5 flex items-center gap-2.5">
+            <Loader2 size={16} className="animate-spin text-sky-400" />
+            <p className="text-sm text-white/75">Waiting for next question…</p>
           </div>
         ) : (
-          <div className="py-0.5 space-y-2">
-            <p className="text-base sm:text-lg md:text-xl lg:text-[21px] font-bold text-white leading-relaxed tracking-tight select-text drop-shadow-sm">
+          <div className="py-0.5 space-y-1.5">
+            <p className="text-sm sm:text-base font-bold text-white leading-snug tracking-tight select-text">
               {question.text}
             </p>
-            <div className="flex items-center justify-between text-[11px] sm:text-xs text-white/50 pt-1">
-              <span className="flex items-center gap-1.5">
-                <Sparkles size={12} className="text-sky-400" />
-                Listen or read above. Click <strong>Answer with Mic</strong> when ready to speak.
-              </span>
-              <span className="hidden sm:inline text-white/40">
-                Question {questionNumber} of {totalQuestions}
-              </span>
+            <div className="flex items-center gap-1.5 text-[11px] text-white/60">
+              <Sparkles size={11} className="text-sky-400 shrink-0" />
+              <span>Click <strong>Answer with Mic</strong> or <strong>Type</strong> below when ready.</span>
             </div>
           </div>
         )}

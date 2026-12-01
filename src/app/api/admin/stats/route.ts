@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
 import { createClient } from '@/lib/supabase/server';
 import { secureJson, unauthorizedResponse, forbiddenResponse } from '@/lib/security/apiHelpers';
+import { localDb } from '@/lib/localDb';
 
 const ADMIN_ROLES = new Set(['admin', 'super_admin']);
 
@@ -20,7 +21,13 @@ export async function GET(_request: NextRequest) {
       .eq('id', user.id)
       .single();
 
-    if (!profile || !ADMIN_ROLES.has(profile.role)) {
+    const effectiveRole =
+      profile?.role ||
+      (user as any).role ||
+      (user.user_metadata as any)?.role ||
+      localDb.findUserById(user.id)?.role;
+
+    if (!effectiveRole || !ADMIN_ROLES.has(effectiveRole)) {
       return forbiddenResponse('Admin access required');
     }
 
@@ -46,20 +53,30 @@ export async function GET(_request: NextRequest) {
       supabase.from('user_profiles').select('role').limit(5000),
     ]);
 
-    const totalUsers = usersResult.count || 0;
-    const totalCandidates = candidatesResult.count || 0;
-    const totalInterviews = interviewsResult.count || 0;
-    const interviewData = interviewDataResult.data || [];
-    const totalOffers = offersResult.count || 0;
-    const activePostings = postingsResult.count || 0;
-    const pendingFeedback = feedbackResult.count || 0;
-    const totalInstitutions = institutionsResult.count || 0;
+    const localUsers = localDb.getTable('user_profiles');
+    const localCandidates = localDb.getTable('candidates');
+    const localInterviews = localDb.getTable('interviews');
+    const localOffers = localDb.getTable('job_offers');
+    const localPostings = localDb.getTable('job_postings');
+    const localFeedback = localDb.getTable('recruiter_feedback');
+    const localInstitutions = localDb.getTable('institutions');
+
+    const totalUsers = usersResult.count || localUsers.length || 0;
+    const totalCandidates = candidatesResult.count || localCandidates.length || 0;
+    const interviewData = (interviewDataResult.data && interviewDataResult.data.length > 0)
+      ? interviewDataResult.data
+      : localInterviews;
+    const totalInterviews = interviewsResult.count || interviewData.length || 0;
+    const totalOffers = offersResult.count || localOffers.length || 0;
+    const activePostings = postingsResult.count || localPostings.filter((p: any) => p.is_active !== false).length || 0;
+    const pendingFeedback = feedbackResult.count || localFeedback.length || 0;
+    const totalInstitutions = institutionsResult.count || localInstitutions.length || 0;
 
     const completed = interviewData.filter((i: any) => ['completed', 'evaluated'].includes(i.status)).length;
     const inProgress = interviewData.filter((i: any) =>
       ['in_progress', 'scheduled', 'pending'].includes(i.status)
     ).length;
-    const scored = interviewData.filter((i: any) => i.overall_score !== null);
+    const scored = interviewData.filter((i: any) => i.overall_score !== null && i.overall_score !== undefined);
     const avgScore = scored.length
       ? Math.round(scored.reduce((s: number, i: any) => s + (i.overall_score ?? 0), 0) / scored.length)
       : 0;
@@ -67,8 +84,11 @@ export async function GET(_request: NextRequest) {
       ? Math.round((completed / totalInterviews) * 100)
       : 0;
 
+    const roleSource = (profilesByRole.data && profilesByRole.data.length > 0)
+      ? profilesByRole.data
+      : localUsers;
     const roleCounts: Record<string, number> = {};
-    (profilesByRole.data || []).forEach((p: any) => {
+    roleSource.forEach((p: any) => {
       const role = p.role || 'unknown';
       roleCounts[role] = (roleCounts[role] || 0) + 1;
     });

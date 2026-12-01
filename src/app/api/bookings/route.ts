@@ -1,8 +1,19 @@
 import { NextRequest } from 'next/server';
+import crypto from 'crypto';
 import { createClient } from '@/lib/supabase/server';
 import { sanitizeString, isValidUUID } from '@/lib/security/sanitize';
 import { secureJson, unauthorizedResponse, badRequestResponse } from '@/lib/security/apiHelpers';
 import { createCapacityHold } from '@/lib/interview/admission';
+import { localDb } from '@/lib/localDb';
+
+function isSafeRecordId(id: string): boolean {
+  return isValidUUID(id) || /^[a-zA-Z0-9_-]{3,80}$/.test(id);
+}
+
+function getLocalTodayStr(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -15,7 +26,7 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url);
     let candidateId = searchParams.get('candidate_id');
 
-    if (candidateId && !isValidUUID(candidateId)) return badRequestResponse('Invalid candidate_id');
+    if (candidateId && !isSafeRecordId(candidateId)) return badRequestResponse('Invalid candidate_id');
 
     if (!candidateId) {
       const { data: candidate } = await supabase
@@ -23,7 +34,12 @@ export async function GET(request: NextRequest) {
         .select('id')
         .eq('user_id', user.id)
         .maybeSingle();
-      if (candidate?.id) candidateId = candidate.id;
+      if (candidate?.id) {
+        candidateId = candidate.id;
+      } else {
+        const localCand = localDb.getTable('candidates').find((c: any) => c.user_id === user.id);
+        if (localCand?.id) candidateId = localCand.id;
+      }
     }
 
     let query = supabase
@@ -34,9 +50,39 @@ export async function GET(request: NextRequest) {
     if (candidateId) query = query.eq('candidate_id', candidateId);
 
     const { data, error } = await query;
-    if (error) return secureJson({ error: 'Failed to fetch bookings' }, 500);
 
-    return secureJson({ data: data || [] });
+    if (!error && data && data.length > 0) {
+      return secureJson({ data });
+    }
+
+    const localBookings = localDb.getTable('interview_bookings');
+    const localSlots = localDb.getTable('recruiter_availability');
+    const localProfiles = localDb.getTable('user_profiles');
+
+    const filteredLocal = (candidateId
+      ? localBookings.filter((b: any) => b.candidate_id === candidateId)
+      : localBookings
+    )
+      .map((b: any) => {
+        const slot = localSlots.find((s: any) => s.id === b.slot_id) || null;
+        const prof = slot ? localProfiles.find((p: any) => p.id === slot.recruiter_id) : null;
+        return {
+          ...b,
+          recruiter_availability: slot
+            ? {
+                ...slot,
+                user_profiles: prof ? { full_name: prof.full_name, email: prof.email } : null,
+              }
+            : null,
+        };
+      })
+      .sort((a: any, b: any) => new Date(b.created_at || 0).getTime() - new Date(a.created_at || 0).getTime());
+
+    if (error && filteredLocal.length === 0) {
+      return secureJson({ error: 'Failed to fetch bookings' }, 500);
+    }
+
+    return secureJson({ data: filteredLocal });
   } catch {
     return secureJson({ error: 'Internal server error' }, 500);
   }
@@ -71,30 +117,130 @@ export async function POST(request: NextRequest) {
     if (!slot_id || !candidate_id) {
       return badRequestResponse('slot_id and candidate_id are required');
     }
-    if (!isValidUUID(slot_id)) return badRequestResponse('Invalid slot_id');
-    if (!isValidUUID(candidate_id)) return badRequestResponse('Invalid candidate_id');
-    if (interview_id && !isValidUUID(interview_id)) return badRequestResponse('Invalid interview_id');
-    if (job_posting_id && !isValidUUID(job_posting_id)) return badRequestResponse('Invalid job_posting_id');
+    if (!isSafeRecordId(slot_id)) return badRequestResponse('Invalid slot_id');
+    if (!isSafeRecordId(candidate_id)) return badRequestResponse('Invalid candidate_id');
+    if (interview_id && !isSafeRecordId(interview_id)) return badRequestResponse('Invalid interview_id');
+    if (job_posting_id && !isSafeRecordId(job_posting_id)) return badRequestResponse('Invalid job_posting_id');
 
-    // Candidate must own the candidate row
-    const { data: candidate } = await supabase
+    // Candidate must own the candidate row (Supabase first, then localDb fallback)
+    const { data: sbCandidate } = await supabase
       .from('candidates')
       .select('id, user_id, name')
       .eq('id', candidate_id)
       .maybeSingle();
+    const localCandidate = localDb
+      .getTable('candidates')
+      .find((c: any) => c.id === candidate_id);
+    const candidate = sbCandidate || localCandidate;
     if (!candidate || candidate.user_id !== user.id) {
       return unauthorizedResponse();
     }
 
-    const { data: slot, error: slotLoadErr } = await supabase
+    const { data: sbSlot, error: slotLoadErr } = await supabase
       .from('recruiter_availability')
-      .select('id, recruiter_id, slot_date, start_time, end_time, duration_minutes, status')
+      .select('id, recruiter_id, slot_date, start_time, end_time, duration_minutes, status, notes')
       .eq('id', slot_id)
       .maybeSingle();
 
-    if (slotLoadErr || !slot) return secureJson({ error: 'Slot not found' }, 404);
+    const localSlots = localDb.getTable('recruiter_availability');
+    const localSlotIdx = localSlots.findIndex((s: any) => s.id === slot_id);
+    const localSlot = localSlotIdx >= 0 ? localSlots[localSlotIdx] : null;
+    const isLocalBooking = !sbSlot && Boolean(localSlot);
+    const slot = sbSlot || localSlot;
+
+    if ((slotLoadErr && !localSlot) || !slot) return secureJson({ error: 'Slot not found' }, 404);
     if (slot.status !== 'available') {
       return badRequestResponse('Slot is no longer available');
+    }
+    if (slot.slot_date && String(slot.slot_date) < getLocalTodayStr()) {
+      return badRequestResponse('This slot date has expired. Please choose an upcoming date.');
+    }
+
+    // Handle localDb booking cleanly when running with local storage fallback
+    if (isLocalBooking) {
+      const localProfiles = localDb.getTable('user_profiles');
+      const localRecruiterProfiles = localDb.getTable('recruiter_profiles');
+      const localJobs = localDb.getTable('job_postings');
+      const localJob = job_posting_id ? localJobs.find((j: any) => j.id === job_posting_id) : null;
+
+      if (localJob && localJob.created_by && localJob.created_by !== slot.recruiter_id) {
+        return badRequestResponse('Selected slot does not belong to this job’s recruiter');
+      }
+
+      const recProf = localProfiles.find((p: any) => p.id === slot.recruiter_id);
+      const recCompany = localRecruiterProfiles.find((rp: any) => rp.user_id === slot.recruiter_id);
+      const nowIso = new Date().toISOString();
+
+      if (!interview_id) {
+        const scheduledAt = new Date(`${slot.slot_date}T${slot.start_time}`).toISOString();
+        const company =
+          recCompany?.company_name ||
+          sanitizeString(String(body.company ?? '')).trim() ||
+          'AI Smart Interviewer';
+        const role =
+          localJob?.title ||
+          slot.notes ||
+          sanitizeString(String(body.role ?? '')).trim() ||
+          'Technical Interview';
+
+        const newInterview = localDb.createInterview({
+          candidate_id,
+          recruiter_id: slot.recruiter_id,
+          role,
+          company,
+          interview_type: 'technical',
+          status: 'scheduled',
+          scheduled_at: scheduledAt,
+          duration_minutes: slot.duration_minutes || 30,
+        });
+        interview_id = newInterview.id;
+      }
+
+      localSlots[localSlotIdx] = {
+        ...localSlots[localSlotIdx],
+        status: 'booked',
+        updated_at: nowIso,
+      };
+      localDb.saveTable('recruiter_availability', localSlots);
+
+      const newBooking = {
+        id: crypto.randomUUID(),
+        slot_id,
+        candidate_id,
+        interview_id,
+        job_posting_id: job_posting_id || null,
+        notes,
+        confirmed,
+        created_at: nowIso,
+        updated_at: nowIso,
+        recruiter_availability: {
+          ...localSlots[localSlotIdx],
+          user_profiles: recProf
+            ? { full_name: recProf.full_name, email: recProf.email }
+            : null,
+        },
+      };
+
+      const existingBookings = localDb.getTable('interview_bookings');
+      existingBookings.unshift(newBooking);
+      localDb.saveTable('interview_bookings', existingBookings);
+
+      try {
+        const notifications = localDb.getTable('notifications');
+        notifications.unshift({
+          id: crypto.randomUUID(),
+          user_id: candidate.user_id,
+          type: 'interview_scheduled',
+          title: 'Interview booking confirmed',
+          message: `Your slot with ${recProf?.full_name || 'Recruiter'} on ${slot.slot_date} at ${slot.start_time} is booked.`,
+          is_read: false,
+          action_url: '/invitations',
+          created_at: nowIso,
+        });
+        localDb.saveTable('notifications', notifications);
+      } catch {}
+
+      return secureJson({ data: newBooking, interview_id, capacity_hold: null }, 201);
     }
 
     type BookingJob = {

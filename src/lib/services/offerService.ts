@@ -183,6 +183,11 @@ export const jobOfferService = {
   },
 };
 
+function getLocalDateString(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export const availabilityService = {
   async getAvailableSlots(recruiterId?: string): Promise<DBAvailabilitySlot[]> {
     const supabase = createClient();
@@ -190,7 +195,7 @@ export const availabilityService = {
       .from('recruiter_availability')
       .select('*, user_profiles(full_name, email)')
       .eq('status', 'available')
-      .gte('slot_date', new Date().toISOString().split('T')[0])
+      .gte('slot_date', getLocalDateString())
       .order('slot_date', { ascending: true })
       .order('start_time', { ascending: true });
     if (recruiterId) query = query.eq('recruiter_id', recruiterId);
@@ -204,7 +209,7 @@ export const availabilityService = {
     let query = supabase
       .from('recruiter_availability')
       .select('*, user_profiles(full_name, email)')
-      .gte('slot_date', new Date().toISOString().split('T')[0])
+      .gte('slot_date', getLocalDateString())
       .order('slot_date', { ascending: true })
       .order('start_time', { ascending: true });
     if (recruiterId) query = query.eq('recruiter_id', recruiterId);

@@ -151,6 +151,7 @@ const adminNav: NavGroup[] = [
   {
     group: 'Command Center',
     items: [
+      { label: 'Admin Dashboard', href: '/admin-dashboard', icon: <LayoutDashboard size={16} /> },
       { label: 'Super Admin Panel', href: '/super-admin', icon: <Shield size={16} /> },
       { label: 'Institution Setup', href: '/institution-setup', icon: <Wand2 size={16} />, accent: 'new' },
       { label: 'CRM Pipeline', href: '/crm', icon: <Kanban size={16} />, accent: 'new' },

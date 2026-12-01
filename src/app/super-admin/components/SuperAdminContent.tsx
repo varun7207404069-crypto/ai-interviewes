@@ -1,10 +1,13 @@
 'use client';
-import React, { useState, useEffect, useMemo } from 'react';
-import { LayoutDashboard, Users, Building2, Briefcase, Shield, DollarSign, Cpu, Activity, Search, Plus, CheckCircle, Upload, Server, Database, ArrowUpRight, ArrowDownRight, BookOpen, X, HelpCircle, Edit2, Trash2, FolderOpen, AlertTriangle, UserPlus, UserX, Package, Key, Kanban, Mic, Award, BarChart2, ThumbsUp, ThumbsDown, GraduationCap, FileText, Calendar, MessageSquare } from 'lucide-react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import Link from 'next/link';
+import { LayoutDashboard, Users, Building2, Briefcase, Shield, DollarSign, Cpu, Activity, Search, Plus, CheckCircle, Upload, Server, Database, ArrowUpRight, ArrowDownRight, BookOpen, X, HelpCircle, Edit2, Trash2, FolderOpen, AlertTriangle, UserPlus, UserX, Package, Key, Kanban, Mic, Award, BarChart2, ThumbsUp, ThumbsDown, GraduationCap, FileText, Calendar, MessageSquare, RefreshCw, Sparkles, Coins, CreditCard } from 'lucide-react';
 import { AreaChart, Area, BarChart, Bar, Line, PieChart as RechartsPie, Pie, Cell, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, RadarChart, Radar, PolarGrid, PolarAngleAxis } from 'recharts';
 import VerificationDashboard from './VerificationDashboard';
 import PricingConfigPanel from './PricingConfigPanel';
 import { isDemoMode } from '@/lib/demoMode';
+import PageMasthead from '@/components/ui/PageMasthead';
+import DaylightLoader from '@/components/ui/DaylightLoader';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 type Tab = 'overview' | 'crm' | 'users' | 'content' | 'institutions' | 'organizations' | 'billing' | 'ai' | 'system' | 'institutional-control' | 'hiring-analytics' | 'verification' | 'pricing-config';
@@ -444,130 +447,269 @@ function MockPreviewNotice({ label }: { label: string }) {
   );
 }
 
-function OverviewTab() {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [stats, setStats] = useState<{
-    totalUsers: number;
-    totalCandidates: number;
-    totalInterviews: number;
-    completedInterviews: number;
-    activeInterviews: number;
-    completionRate: number;
-    avgScore: number;
-    totalOffers: number;
-    activePostings: number;
-    pendingFeedback: number;
-    totalInstitutions: number;
-    orgRelatedUsers: number;
-  } | null>(null);
+interface LivePlatformStats {
+  totalUsers: number;
+  totalCandidates: number;
+  totalInterviews: number;
+  completedInterviews: number;
+  activeInterviews: number;
+  completionRate: number;
+  avgScore: number;
+  totalOffers: number;
+  activePostings: number;
+  pendingFeedback: number;
+  totalInstitutions: number;
+  orgRelatedUsers: number;
+  roleCounts?: Record<string, number>;
+}
+
+const ROLE_LABELS: Record<string, { label: string; color: string }> = {
+  candidate: { label: 'Candidates', color: 'bg-primary' },
+  recruiter: { label: 'Recruiters', color: 'bg-sky-500' },
+  org_admin: { label: 'Org Admins', color: 'bg-amber-500' },
+  institution_admin: { label: 'Institution Admins', color: 'bg-emerald-500' },
+  placement_officer: { label: 'Placement Officers', color: 'bg-violet-500' },
+  faculty: { label: 'Faculty', color: 'bg-rose-500' },
+  evaluator: { label: 'Evaluators', color: 'bg-cyan-500' },
+  admin: { label: 'Admins', color: 'bg-indigo-500' },
+  super_admin: { label: 'Super Admins', color: 'bg-slate-800' },
+};
+
+function OverviewTab({
+  stats,
+  loading,
+  error,
+  onRefresh,
+}: {
+  stats: LivePlatformStats | null;
+  loading: boolean;
+  error: string | null;
+  onRefresh: () => void;
+}) {
+  const [recentUsers, setRecentUsers] = useState<any[]>([]);
+  const [usersLoading, setUsersLoading] = useState(true);
 
   useEffect(() => {
     let cancelled = false;
     (async () => {
-      setLoading(true);
-      setError(null);
+      setUsersLoading(true);
       try {
-        const res = await fetch('/api/admin/stats');
+        const res = await fetch('/api/admin/users');
         const json = await res.json().catch(() => ({}));
-        if (!res.ok) throw new Error(json.error || `Failed to load stats (${res.status})`);
-        if (!cancelled) setStats(json.data || null);
-      } catch (err: any) {
-        if (!cancelled) {
-          setStats(null);
-          setError(err?.message || 'Failed to load stats');
+        if (res.ok && Array.isArray(json.data) && !cancelled) {
+          setRecentUsers(json.data.slice(0, 6));
         }
+      } catch {
+        // Silent fallback if user endpoint is restricted
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setUsersLoading(false);
       }
     })();
-    return () => { cancelled = true; };
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
-  const cards = stats ? [
-    { label: 'Total Users', value: stats.totalUsers.toLocaleString(), icon: <Users size={18} />, color: 'bg-primary-soft text-primary', sub: 'user profiles' },
-    { label: 'Candidates', value: stats.totalCandidates.toLocaleString(), icon: <Users size={18} />, color: 'bg-primary-soft text-primary', sub: 'candidate records' },
-    { label: 'Institutions', value: stats.totalInstitutions.toLocaleString(), icon: <Building2 size={18} />, color: 'bg-primary-soft text-primary', sub: 'registered' },
-    { label: 'Active Interviews', value: stats.activeInterviews.toLocaleString(), icon: <Activity size={18} />, color: 'bg-amber-50 text-amber-600', sub: 'scheduled / in progress' },
-    { label: 'Total Interviews', value: stats.totalInterviews.toLocaleString(), icon: <Mic size={18} />, color: 'bg-rose-50 text-rose-600', sub: `${stats.completionRate}% completed` },
-    { label: 'Avg Score', value: stats.avgScore ? `${stats.avgScore}%` : '—', icon: <BarChart2 size={18} />, color: 'bg-emerald-50 text-emerald-600', sub: 'scored interviews' },
-    { label: 'Open Job Postings', value: stats.activePostings.toLocaleString(), icon: <Briefcase size={18} />, color: 'bg-sky-50 text-sky-600', sub: 'is_active' },
-    { label: 'Job Offers', value: stats.totalOffers.toLocaleString(), icon: <CheckCircle size={18} />, color: 'bg-green-50 text-green-600', sub: 'in system' },
-  ] : [];
-
-  if (loading) {
+  if (loading && !stats) {
     return (
-      <div className="flex items-center justify-center py-24 gap-2 text-muted-foreground text-sm">
-        <Activity size={18} className="animate-pulse" /> Loading live platform stats…
+      <div className="surface py-20 flex items-center justify-center">
+        <DaylightLoader variant="tiles" size="lg" label="Loading live platform telemetry…" />
       </div>
     );
   }
 
+  const roleEntries = Object.entries(stats?.roleCounts || {})
+    .sort((a, b) => b[1] - a[1]);
+  const totalRoleCount = roleEntries.reduce((sum, [, count]) => sum + count, 0) || 1;
+
   return (
     <div className="space-y-6">
       {error && (
-        <div className="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
-          <AlertTriangle size={16} className="text-amber-600 shrink-0 mt-0.5" />
-          <div>
-            <p className="text-sm font-600 text-amber-800">Could not load live stats</p>
-            <p className="text-xs text-amber-700 mt-0.5">{error}</p>
+        <div className="flex items-start justify-between gap-3 rounded-[24px] border border-amber-200 bg-amber-50 px-5 py-4">
+          <div className="flex items-start gap-2.5">
+            <AlertTriangle size={17} className="text-amber-600 shrink-0 mt-0.5" />
+            <div>
+              <p className="text-sm font-700 text-amber-900">Could not load live stats</p>
+              <p className="text-xs text-amber-800 mt-0.5">{error}</p>
+            </div>
           </div>
+          <button onClick={onRefresh} className="btn btn-sm btn-quiet shrink-0">
+            <RefreshCw size={13} /> Retry
+          </button>
         </div>
       )}
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {cards.map(s => (
-          <div key={s.label} className="bg-card rounded-2xl border border-border p-4">
-            <div className="flex items-start justify-between mb-3">
-              <div className={`w-9 h-9 rounded-xl ${s.color} flex items-center justify-center`}>{s.icon}</div>
+      {/* Dark Stage Live Telemetry Banner */}
+      <div className="stage stage-grid rounded-[32px] p-6 sm:p-7 text-white">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-3 max-w-xl">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/10 text-sky-200 text-xs font-700">
+              <Sparkles size={13} /> Live Platform Telemetry
+            </span>
+            <h2 className="text-2xl font-800 tracking-tight text-white">
+              {stats
+                ? `${stats.completionRate}% interview completion across ${stats.totalInterviews.toLocaleString()} sessions`
+                : 'Global Governance & Platform Health'}
+            </h2>
+            <div className="space-y-1.5 pt-1">
+              <div className="flex items-center justify-between text-xs text-slate-300 font-600">
+                <span>Completion Progress</span>
+                <span className="tabular-nums text-white font-800">
+                  {stats?.completedInterviews ?? 0} / {stats?.totalInterviews ?? 0}
+                </span>
+              </div>
+              <div className="h-2.5 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-sky-400 rounded-full transition-all duration-500"
+                  style={{ width: `${Math.max(stats?.completionRate ? 4 : 0, stats?.completionRate ?? 0)}%` }}
+                />
+              </div>
             </div>
-            <p className="text-xl font-800 text-foreground">{s.value}</p>
-            <p className="text-xs text-muted-foreground mt-0.5">{s.label}</p>
-            <p className="text-[10px] text-primary font-600 mt-1">{s.sub}</p>
           </div>
-        ))}
-        {!stats && !error && (
-          <p className="col-span-full text-sm text-muted-foreground">No stats returned.</p>
-        )}
-      </div>
 
-      <div className="bg-card rounded-2xl border border-border p-5">
-        <h3 className="text-sm font-700 text-foreground mb-1">Live overview</h3>
-        <p className="text-xs text-muted-foreground mb-4">
-          KPIs above come from <code className="font-mono text-[11px] bg-muted px-1 rounded">/api/admin/stats</code>.
-          Revenue, AI token, and health charts previously shown here were sample data and have been removed.
-        </p>
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="rounded-xl bg-muted p-4">
-            <p className="text-lg font-800 text-foreground">{stats?.completedInterviews ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Completed interviews</p>
-          </div>
-          <div className="rounded-xl bg-muted p-4">
-            <p className="text-lg font-800 text-foreground">{stats?.pendingFeedback ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Recruiter feedback rows</p>
-          </div>
-          <div className="rounded-xl bg-muted p-4">
-            <p className="text-lg font-800 text-foreground">{stats?.orgRelatedUsers ?? 0}</p>
-            <p className="text-xs text-muted-foreground">Recruiters + org admins</p>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 shrink-0">
+            {[
+              { label: 'Completed', value: stats?.completedInterviews ?? 0, sub: 'interviews' },
+              { label: 'Open Jobs', value: stats?.activePostings ?? 0, sub: 'active listings' },
+              { label: 'Job Offers', value: stats?.totalOffers ?? 0, sub: 'issued' },
+              { label: 'Feedback', value: stats?.pendingFeedback ?? 0, sub: 'recruiter notes' },
+            ].map(item => (
+              <div key={item.label} className="rounded-2xl bg-white/10 border border-white/10 p-4 min-w-[115px]">
+                <p className="text-2xl font-800 text-white tabular-nums">{item.value.toLocaleString()}</p>
+                <p className="text-xs font-700 text-sky-200 mt-1">{item.label}</p>
+                <p className="text-[10px] text-slate-300">{item.sub}</p>
+              </div>
+            ))}
           </div>
         </div>
       </div>
 
-      <div className="bg-card rounded-2xl border border-border p-5">
-        <h3 className="text-sm font-700 text-foreground mb-3">Quick links</h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+      {/* Live Role Distribution + Recent Profiles */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        <div className="surface p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-700 text-foreground">Role Distribution</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">
+                Live breakdown from <code className="font-mono text-[11px] bg-muted px-1.5 py-0.5 rounded">/api/admin/stats</code>
+              </p>
+            </div>
+            <span className="chip bg-primary-soft text-primary-deep tabular-nums">
+              {stats?.totalUsers ?? 0} profiles
+            </span>
+          </div>
+
+          {roleEntries.length === 0 ? (
+            <p className="text-sm text-muted-foreground py-8 text-center">No role distribution data available yet.</p>
+          ) : (
+            <div className="space-y-3.5">
+              {roleEntries.map(([role, count]) => {
+                const meta = ROLE_LABELS[role] || {
+                  label: role.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase()),
+                  color: 'bg-primary',
+                };
+                const pct = Math.round((count / totalRoleCount) * 100);
+                return (
+                  <div key={role}>
+                    <div className="flex items-center justify-between text-xs mb-1.5">
+                      <span className="font-700 text-foreground">{meta.label}</span>
+                      <span className="font-700 text-ink-2 tabular-nums">
+                        {count.toLocaleString()} ({pct}%)
+                      </span>
+                    </div>
+                    <div className="h-2 bg-muted rounded-full overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all duration-500 ${meta.color}`}
+                        style={{ width: `${Math.max(4, pct)}%` }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        <div className="surface p-6">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="text-base font-700 text-foreground">Recent Platform Users</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">Latest registered profiles across all workspaces</p>
+            </div>
+            <span className="chip bg-muted text-ink-2 tabular-nums">{stats?.orgRelatedUsers ?? 0} org staff</span>
+          </div>
+
+          {usersLoading ? (
+            <div className="py-10 flex items-center justify-center">
+              <DaylightLoader variant="tiles" size="md" label="Loading users…" />
+            </div>
+          ) : recentUsers.length === 0 ? (
+            <div className="py-10 text-center text-sm text-muted-foreground">
+              No recent user profiles available in current session.
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              {recentUsers.map((u: any) => {
+                const displayName = u.full_name || u.name || u.email?.split('@')[0] || 'User';
+                const initials = displayName
+                  .split(' ')
+                  .map((n: string) => n[0])
+                  .join('')
+                  .slice(0, 2)
+                  .toUpperCase();
+                const roleLabel = ROLE_LABELS[u.role]?.label?.replace(/s$/, '') || u.role || 'Candidate';
+                return (
+                  <div key={u.id} className="flex items-center justify-between gap-3 px-3.5 py-2.5 rounded-2xl bg-muted/55 hover:bg-muted transition-colors">
+                    <div className="flex items-center gap-3 min-w-0">
+                      <div className="w-8 h-8 rounded-full bg-primary-soft text-primary-deep flex items-center justify-center text-xs font-800 shrink-0">
+                        {initials || 'U'}
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-sm font-700 text-foreground truncate">{displayName}</p>
+                        <p className="text-xs text-muted-foreground truncate">{u.email || '—'}</p>
+                      </div>
+                    </div>
+                    <RoleBadge role={roleLabel} />
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Quick Admin Consoles */}
+      <div className="surface p-6">
+        <div className="flex items-center justify-between mb-4">
+          <h3 className="text-base font-700 text-foreground">Administrative Consoles</h3>
+          <span className="text-xs text-muted-foreground">Direct operational shortcuts</span>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
           {[
-            { label: 'Session Management', href: '/session-management', icon: <Shield size={16} />, color: 'bg-primary-soft text-primary' },
-            { label: 'API Keys', href: '/api-key-management', icon: <Key size={16} />, color: 'bg-primary-soft text-primary' },
-            { label: 'Institution Admin', href: '/institution-admin', icon: <Building2 size={16} />, color: 'bg-primary-soft text-primary' },
-            { label: 'Org Admin', href: '/org-admin', icon: <Briefcase size={16} />, color: 'bg-amber-50 text-amber-600' },
-            { label: 'Question Bank', href: '/admin/question-bank', icon: <BookOpen size={16} />, color: 'bg-rose-50 text-rose-600' },
-            { label: 'Jobs Board', href: '/jobs', icon: <Mic size={16} />, color: 'bg-green-50 text-green-600' },
+            { label: 'Admin Operations Hub', desc: 'Questions, slots, jobs & CSV exports', href: '/admin-dashboard', icon: <LayoutDashboard size={17} />, color: 'bg-primary-soft text-primary-deep' },
+            { label: 'Session Management', desc: 'Monitor live interviews & proctoring', href: '/session-management', icon: <Shield size={17} />, color: 'bg-sky-50 text-sky-700' },
+            { label: 'API Key Vault', desc: 'Manage provider & client access keys', href: '/api-key-management', icon: <Key size={17} />, color: 'bg-amber-50 text-amber-700' },
+            { label: 'Institution Admin', desc: 'Campus placements & cohort seats', href: '/institution-admin', icon: <Building2 size={17} />, color: 'bg-emerald-50 text-emerald-700' },
+            { label: 'Organization Admin', desc: 'Enterprise hiring teams & roles', href: '/org-admin', icon: <Briefcase size={17} />, color: 'bg-violet-50 text-violet-700' },
+            { label: 'Credit Management', desc: 'Inspect & adjust user credit balances', href: '/admin-credit-management', icon: <Coins size={17} />, color: 'bg-rose-50 text-rose-700' },
+            { label: 'Question Bank Studio', desc: 'Curate & audit prompt library', href: '/admin/question-bank', icon: <BookOpen size={17} />, color: 'bg-primary-soft text-primary-deep' },
+            { label: 'Payment Sync', desc: 'Reconcile Razorpay orders & invoices', href: '/admin-payment-sync', icon: <CreditCard size={17} />, color: 'bg-green-50 text-green-700' },
+            { label: 'Jobs Board', desc: 'Browse all active hiring postings', href: '/jobs', icon: <Mic size={17} />, color: 'bg-sky-50 text-sky-700' },
           ].map(a => (
-            <a key={a.label} href={a.href} className={`flex items-center gap-2 p-3 rounded-xl ${a.color} hover:opacity-80 transition-opacity text-left`}>
-              {a.icon}
-              <span className="text-xs font-600">{a.label}</span>
-            </a>
+            <Link
+              key={a.label}
+              href={a.href}
+              className="group flex items-center gap-3.5 p-4 rounded-2xl bg-muted/50 hover:bg-muted border border-transparent hover:border-border transition-all text-left"
+            >
+              <div className={`w-10 h-10 rounded-xl flex items-center justify-center shrink-0 ${a.color}`}>
+                {a.icon}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-700 text-foreground">{a.label}</p>
+                <p className="text-xs text-muted-foreground truncate">{a.desc}</p>
+              </div>
+              <ArrowUpRight size={15} className="text-ink-3 group-hover:text-primary transition-colors shrink-0" />
+            </Link>
           ))}
         </div>
       </div>
@@ -2383,6 +2525,29 @@ const DEMO_ONLY_SUPER_ADMIN_TABS: Tab[] = [
 export default function SuperAdminContent() {
   const demo = isDemoMode();
   const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const [liveStats, setLiveStats] = useState<LivePlatformStats | null>(null);
+  const [statsLoading, setStatsLoading] = useState(true);
+  const [statsError, setStatsError] = useState<string | null>(null);
+
+  const loadLiveStats = useCallback(async () => {
+    setStatsLoading(true);
+    setStatsError(null);
+    try {
+      const res = await fetch('/api/admin/stats');
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Failed to load stats (${res.status})`);
+      setLiveStats(json.data || null);
+    } catch (err: any) {
+      setLiveStats(null);
+      setStatsError(err?.message || 'Failed to load stats');
+    } finally {
+      setStatsLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    loadLiveStats();
+  }, [loadLiveStats]);
 
   const visibleTabs = useMemo(
     () => TABS.filter((tab) => demo || LIVE_SUPER_ADMIN_TABS.includes(tab.id)),
@@ -2396,44 +2561,64 @@ export default function SuperAdminContent() {
   }, [demo, activeTab]);
 
   return (
-    <div className="fade-in">
-      {/* Header */}
-      <div className="flex items-start justify-between gap-4 mb-6 flex-wrap">
-        <div className="flex items-center gap-4">
-          <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-rose-500 to-pink-600 flex items-center justify-center shrink-0 shadow-lg shadow-rose-500/20">
-            <Shield size={20} className="text-white" />
+    <div className="space-y-6 fade-in">
+      {/* Daylight Masthead */}
+      <PageMasthead
+        title="Super Admin Control"
+        description={
+          demo
+            ? 'Global platform telemetry, pricing configuration, verification checks, and CRM/content preview modules.'
+            : 'Global platform telemetry, live role analytics, and dynamic pricing tier configuration.'
+        }
+        actions={
+          <div className="flex items-center gap-2 flex-wrap">
+            <Link href="/admin-dashboard" className="btn btn-sm">
+              <LayoutDashboard size={14} /> Admin Hub
+            </Link>
+            <button onClick={loadLiveStats} disabled={statsLoading} className="btn btn-sm">
+              <RefreshCw size={14} className={statsLoading ? 'animate-spin' : ''} />
+              Refresh
+            </button>
           </div>
-          <div>
-            <h1 className="text-2xl font-800 text-foreground">Super Admin Control Panel</h1>
-            <p className="text-sm text-muted-foreground mt-0.5">
-              {demo
-                ? 'Demo mode — sample CRM/users/content tabs enabled'
-                : 'Live overview KPIs · Pricing Config'}
-            </p>
-          </div>
-        </div>
-      </div>
+        }
+        stats={[
+          { label: 'Total Users', value: statsLoading ? '—' : (liveStats?.totalUsers ?? 0).toLocaleString() },
+          { label: 'Active Interviews', value: statsLoading ? '—' : (liveStats?.activeInterviews ?? 0).toLocaleString() },
+          { label: 'Institutions', value: statsLoading ? '—' : (liveStats?.totalInstitutions ?? 0).toLocaleString() },
+          { label: 'Avg Score', value: statsLoading ? '—' : (liveStats?.avgScore ? `${liveStats.avgScore}%` : '—') },
+        ]}
+      />
 
-      {/* Tab Navigation */}
-      <div className="flex gap-0 border-b border-border mb-6 overflow-x-auto scrollbar-none">
-        {visibleTabs.map(tab => (
-          <button
-            key={tab.id}
-            onClick={() => setActiveTab(tab.id)}
-            className={[
-              'flex items-center gap-1.5 px-4 py-3 text-xs font-600 border-b-2 transition-all whitespace-nowrap shrink-0',
-              activeTab === tab.id
-                ? 'border-primary text-primary'
-                : 'border-transparent text-muted-foreground hover:text-foreground',
-            ].join(' ')}
-          >
-            {tab.icon}{tab.label}
-          </button>
-        ))}
+      {/* Segmented Pill Tab Navigation */}
+      <div className="surface p-1.5 inline-flex flex-wrap items-center gap-1 max-w-full overflow-x-auto no-scrollbar">
+        {visibleTabs.map(tab => {
+          const active = activeTab === tab.id;
+          return (
+            <button
+              key={tab.id}
+              onClick={() => setActiveTab(tab.id)}
+              className={`flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-700 transition-all whitespace-nowrap shrink-0 ${
+                active
+                  ? 'bg-ink text-white shadow-sm'
+                  : 'text-ink-2 hover:bg-muted hover:text-foreground'
+              }`}
+            >
+              {tab.icon}
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
       </div>
 
       {/* Tab Content */}
-      {activeTab === 'overview' && <OverviewTab />}
+      {activeTab === 'overview' && (
+        <OverviewTab
+          stats={liveStats}
+          loading={statsLoading}
+          error={statsError}
+          onRefresh={loadLiveStats}
+        />
+      )}
       {activeTab === 'verification' && <VerificationDashboard />}
       {activeTab === 'pricing-config' && <PricingConfigPanel />}
 

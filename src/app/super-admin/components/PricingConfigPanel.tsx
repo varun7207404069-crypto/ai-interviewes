@@ -3,6 +3,7 @@ import React, { useState, useEffect } from 'react';
 import { Plus, Trash2, Save, CheckCircle, DollarSign, Users, Zap, Crown, Star, Sparkles, RefreshCw, Globe } from 'lucide-react';
 import { createClient } from '@/lib/supabase/client';
 import { CREDIT_COSTS } from '@/lib/billing/creditCosts';
+import DaylightLoader from '@/components/ui/DaylightLoader';
 
 interface PricingFeature {
   id: string;
@@ -217,9 +218,8 @@ export default function PricingConfigPanel() {
 
   if (isLoading) {
     return (
-      <div className="flex items-center justify-center h-48">
-        <RefreshCw size={20} className="animate-spin text-primary" />
-        <span className="ml-2 text-sm text-muted-foreground">Loading pricing tiers…</span>
+      <div className="surface py-16 flex items-center justify-center">
+        <DaylightLoader variant="tiles" size="lg" label="Loading pricing tiers…" />
       </div>
     );
   }
@@ -227,21 +227,21 @@ export default function PricingConfigPanel() {
   return (
     <div className="space-y-5">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div className="surface p-5 flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-800 text-foreground">Pricing Configuration</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">Edit tier names, features, and costs — publish live without code changes</p>
+          <p className="text-xs text-muted-foreground mt-0.5">Edit tier names, features, and costs — publish live without code changes</p>
         </div>
         <div className="flex items-center gap-2">
           {saveMsg && (
-            <span className="text-xs font-600 text-emerald-600 bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-xl flex items-center gap-1">
+            <span className="text-xs font-700 text-emerald-700 bg-emerald-50 border border-emerald-200 px-3.5 py-1.5 rounded-full flex items-center gap-1.5">
               <CheckCircle size={12} />{saveMsg}
             </span>
           )}
           <button
             onClick={publishAll}
             disabled={isPublishing}
-            className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-600 hover:bg-primary-deep transition-colors disabled:opacity-60"
+            className="btn btn-sm btn-primary"
           >
             <Globe size={14} className={isPublishing ? 'animate-spin' : ''} />
             {isPublishing ? 'Publishing…' : 'Publish All Live'}

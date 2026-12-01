@@ -158,12 +158,12 @@ export default function VerificationDashboard() {
   const remediations = [
     ...integrations.filter(i => i.status === 'missing' || i.status === 'degraded').map(i => ({
       id: i.key, title: `${i.name} — ${i.status === 'missing' ? 'Not Configured' : 'Degraded'}`,
-      severity: i.status === 'missing' ? 'high' : 'medium\' as \'high\' | \'medium',
+      severity: (i.status === 'missing' ? 'high' : 'medium') as 'high' | 'medium',
       steps: i.remediation || '',
     })),
     ...ENV_VARS.filter(v => v.required && !envStatus[v.key]).map(v => ({
       id: v.key, title: `Missing required env: ${v.key}`,
-      severity: 'high\' as \'high\' | \'medium',
+      severity: 'high' as 'high' | 'medium',
       steps: `Add ${v.key} to your .env file and redeploy. This variable is required for ${v.group} functionality.`,
     })),
   ];
@@ -171,17 +171,17 @@ export default function VerificationDashboard() {
   return (
     <div className="space-y-6">
       {/* Header */}
-      <div className="flex items-center justify-between flex-wrap gap-3">
+      <div className="surface p-5 flex items-center justify-between flex-wrap gap-3">
         <div>
           <h2 className="text-lg font-800 text-foreground">Deployment Verification Dashboard</h2>
-          <p className="text-sm text-muted-foreground mt-0.5">
+          <p className="text-xs text-muted-foreground mt-0.5">
             {lastChecked ? `Last checked ${lastChecked.toLocaleTimeString()}` : 'Running checks…'}
           </p>
         </div>
         <button
           onClick={runChecks}
           disabled={isChecking}
-          className="flex items-center gap-2 px-4 py-2 bg-primary text-white rounded-xl text-sm font-600 hover:bg-primary-deep transition-colors disabled:opacity-60"
+          className="btn btn-sm btn-primary"
         >
           <RefreshCw size={14} className={isChecking ? 'animate-spin' : ''} />
           {isChecking ? 'Checking…' : 'Re-run Checks'}

@@ -6,7 +6,7 @@ import { Wordmark } from '@/components/shell/BrandMark';
 import {
   Mic, Volume2, Wifi, FileText, CheckCircle2,
   AlertCircle, Loader2, ChevronRight, ArrowLeft,
-  RefreshCw, Play, Square, Clock, Shield, Info, Zap, Timer
+  RefreshCw, Play, Square, Clock, Shield, Info, Zap, Timer, CreditCard
 } from 'lucide-react';
 import { useCreditBalance, INTERVIEW_DURATION_OPERATIONS } from '@/lib/hooks/useCreditBalance';
 import CreditCheckModal from '@/components/CreditCheckModal';
@@ -392,8 +392,8 @@ function DurationStep({
                   {opt.label}
                 </span>
               </div>
-              <p className="text-xs text-ink-3 mb-2">{opt.description}</p>
-              <p className="text-[11px] text-muted-foreground mb-3">{opt.questions}</p>
+              <p className="text-xs text-slate-300 mb-1.5">{opt.description}</p>
+              <p className="text-[11px] text-slate-400 mb-3">{opt.questions}</p>
               <div className="flex items-center gap-1.5">
                 <Zap size={12} className={affordable ? 'text-amber-400' : 'text-red-400'} />
                 <span className={`text-xs font-700 ${affordable ? 'text-amber-300' : 'text-red-400'}`}>
@@ -429,9 +429,21 @@ function DurationStep({
       </div>
 
       {!canAffordSelected && (
-        <div className="flex items-start gap-2 bg-red-500/10 border border-red-500/20 rounded-lg p-3 text-xs text-red-300">
-          <AlertCircle size={14} className="shrink-0 mt-0.5" />
-          Insufficient credits for this duration. Choose a shorter session or top up from the Subscription page.
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-red-500/10 border border-red-500/25 rounded-xl p-3.5 text-xs text-red-200">
+          <div className="flex items-start gap-2">
+            <AlertCircle size={15} className="shrink-0 mt-0.5 text-red-400" />
+            <span>
+              Insufficient credits for this duration. Choose a shorter session or top up from the Subscription page.
+            </span>
+          </div>
+          <Link
+            href="/subscription"
+            className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-full bg-primary hover:bg-primary/90 text-white text-xs font-bold whitespace-nowrap shrink-0 transition-colors"
+          >
+            <CreditCard size={13} />
+            Go to Subscription Page
+            <ChevronRight size={13} />
+          </Link>
         </div>
       )}
 
